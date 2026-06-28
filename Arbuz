@@ -1,0 +1,528 @@
+-- =============================================================================
+-- ASPECTSCRIPT VISUAL EDITION: HvH VIBE (2026)
+-- Чистый визуал, кастомные темы и независимые настройки цветов
+-- =============================================================================
+
+if _G.AspectInstance then
+    pcall(function() _G.AspectInstance:Destroy() end)
+    _G.AspectInstance = nil
+end
+
+-- Глобальные настройки
+_G.AspectConfig = {
+    -- Состояния функций
+    fogEnabled = false,
+    particlesEnabled = false,
+    skyEnabled = false,
+    antiAimEnabled = false,
+    bhopEnabled = false,
+    
+    -- Скорость крутилки
+    antiAimSpeed = 10,
+    
+    -- Отдельные цвета для каждой функции
+    fogColor = Color3.fromRGB(130, 40, 240),      -- Фиолетовый по дефолту
+    particleColor = Color3.fromRGB(0, 255, 140),  -- Кислотно-зеленый по дефолту
+    skyColor = Color3.fromRGB(20, 20, 30),        -- Темное небо по дефолту
+    
+    -- Текущая тема самого UI
+    uiColor = Color3.fromRGB(130, 40, 240)
+}
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- Бэкап дефолтных настроек игры
+local defFogColor, defFogStart, defFogEnd = Lighting.FogColor, Lighting.FogStart, Lighting.FogEnd
+local defAmbient, defOutdoor = Lighting.Ambient, Lighting.OutdoorAmbient
+
+-- Поиск контейнера GUI
+local TargetGui = nil
+if typeof(gethui) == "function" then pcall(function() TargetGui = gethui() end) end
+if not TargetGui then pcall(function() TargetGui = game:GetService("CoreGui") end) end
+if not TargetGui then TargetGui = LocalPlayer:FindFirstChildOfClass("PlayerGui") end
+
+-- Таблицы для динамического обновления тем UI
+local ThemeElements = {
+    Backgrounds = {}, -- Элементы, меняющие цвет фона (акценты)
+    Texts = {},       -- Тексты, меняющие цвет
+    Strokes = {}      -- Обводки
+}
+
+local function UpdateUITheme(newColor)
+    _G.AspectConfig.uiColor = newColor
+    for _, obj in ipairs(ThemeElements.Backgrounds) do
+        if obj and obj.Parent then obj.BackgroundColor3 = newColor end
+    end
+    for _, obj in ipairs(ThemeElements.Texts) do
+        if obj and obj.Parent then obj.TextColor3 = newColor end
+    end
+    for _, obj in ipairs(ThemeElements.Strokes) do
+        if obj and obj.Parent then obj.Color = newColor end
+    end
+end
+
+-- =============================================================================
+-- СОЗДАНИЕ ИНТЕРФЕЙСА
+-- =============================================================================
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "Aspect_Visual_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = TargetGui
+_G.AspectInstance = ScreenGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 360, 0, 420)
+MainFrame.Position = UDim2.new(0.5, -180, 0.5, -210)
+MainFrame.BackgroundColor3 = Color3.fromRGB(12, 14, 22)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
+
+-- Верхняя неоновая полоса (акцент темы)
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 4)
+TopBar.BackgroundColor3 = _G.AspectConfig.uiColor
+TopBar.BorderSizePixel = 0
+TopBar.Parent = MainFrame
+Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 8)
+table.insert(ThemeElements.Backgrounds, TopBar)
+
+-- Скрытие нижних углов верхней полосы
+local TopMask = Instance.new("Frame")
+TopMask.Size = UDim2.new(1, 0, 0, 2)
+TopMask.Position = UDim2.new(0, 0, 0, 2)
+TopMask.BackgroundColor3 = _G.AspectConfig.uiColor
+TopMask.BorderSizePixel = 0
+TopMask.Parent = TopBar
+table.insert(ThemeElements.Backgrounds, TopMask)
+
+-- Шапка
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 35)
+Header.BackgroundTransparency = 1
+Header.Parent = MainFrame
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(0.6, 0, 1, 0)
+Title.Position = UDim2.new(0, 12, 0, 4)
+Title.BackgroundTransparency = 1
+Title.Text = "AspectScript // visual edition"
+Title.TextColor3 = Color3.fromRGB(130, 140, 160)
+Title.Font = Enum.Font.RobotoMono
+Title.TextSize = 13
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Header
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 12, 0, 12)
+CloseBtn.Position = UDim2.new(1, -22, 0, 14)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(230, 70, 70)
+CloseBtn.Text = ""
+CloseBtn.Parent = Header
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(1, 0)
+CloseBtn.MouseButton1Click:Connect(function() ScreenGui:Destroy(); _G.AspectInstance = nil end)
+
+-- Перетаскивание окна
+local dragging, dragInput, dragStart, startPos
+MainFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true; dragStart = input.Position; startPos = MainFrame.Position
+        input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
+    end
+end)
+MainFrame.InputChanged:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end end)
+UserInputService.InputChanged:Connect(function(input) if input == dragInput and dragging then local delta = input.Position - dragStart; MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y) end end)
+
+-- Вкладки
+local TabsHolder = Instance.new("Frame")
+TabsHolder.Size = UDim2.new(1, -20, 0, 30)
+TabsHolder.Position = UDim2.new(0, 10, 0, 40)
+TabsHolder.BackgroundTransparency = 1
+TabsHolder.Parent = MainFrame
+
+local PagesHolder = Instance.new("Frame")
+PagesHolder.Size = UDim2.new(1, -20, 1, -90)
+PagesHolder.Position = UDim2.new(0, 10, 0, 80)
+PagesHolder.BackgroundTransparency = 1
+PagesHolder.Parent = MainFrame
+
+local tabList = {"Visuals", "Misc", "UI Themes"}
+local buttons, pages = {}, {}
+
+for idx, name in ipairs(tabList) do
+    local Btn = Instance.new("TextButton")
+    Btn.Size = UDim2.new(0.333, -3, 1, 0)
+    Btn.Position = UDim2.new(0.333 * (idx-1), 0, 0, 0)
+    Btn.BackgroundColor3 = Color3.fromRGB(20, 22, 34)
+    Btn.Text = name
+    Btn.Font = Enum.Font.SourceSansBold
+    Btn.TextSize = 13
+    Btn.TextColor3 = Color3.fromRGB(120, 125, 140)
+    Btn.Parent = TabsHolder
+    buttons[name] = Btn
+    Instance.new("UICorner", Btn).CornerRadius = UDim.new(0, 4)
+
+    local Page = Instance.new("ScrollingFrame")
+    Page.Size = UDim2.new(1, 0, 1, 0)
+    Page.BackgroundTransparency = 1
+    Page.BorderSizePixel = 0
+    Page.ScrollBarThickness = 2
+    Page.ScrollBarImageColor3 = _G.AspectConfig.uiColor
+    Page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    Page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    Page.Visible = false
+    Page.Parent = PagesHolder
+    pages[name] = Page
+    table.insert(ThemeElements.Backgrounds, Page) -- Скроллбар тоже будет менять цвет (если движок поддерживает, либо через Stroke)
+
+    local PageLayout = Instance.new("UIListLayout")
+    PageLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    PageLayout.Padding = UDim.new(0, 6)
+    PageLayout.Parent = Page
+
+    Btn.MouseButton1Click:Connect(function()
+        for t, b in pairs(buttons) do
+            b.BackgroundColor3 = Color3.fromRGB(20, 22, 34)
+            b.TextColor3 = Color3.fromRGB(120, 125, 140)
+            pages[t].Visible = false
+        end
+        Btn.BackgroundColor3 = _G.AspectConfig.uiColor
+        Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        Page.Visible = true
+    end)
+end
+
+-- Активация дефолтной вкладки
+table.insert(ThemeElements.Backgrounds, buttons["Visuals"])
+buttons["Visuals"].BackgroundColor3 = _G.AspectConfig.uiColor
+buttons["Visuals"].TextColor3 = Color3.fromRGB(255, 255, 255)
+pages["Visuals"].Visible = true
+
+-- =============================================================================
+-- СБОРЩИК ЭЛЕМЕНТОВ УПРАВЛЕНИЯ
+-- =============================================================================
+
+-- Кастомный переключатель (Чекбокс)
+local function AddToggle(page, text, configKey, callback)
+    local Row = Instance.new("TextButton")
+    Row.Size = UDim2.new(1, 0, 0, 32)
+    Row.BackgroundTransparency = 1
+    Row.Text = ""
+    Row.Parent = page
+
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(1, -40, 1, 0)
+    Label.Position = UDim2.new(0, 4, 0, 0)
+    Label.BackgroundTransparency = 1
+    Label.Text = text
+    Label.TextColor3 = Color3.fromRGB(210, 215, 225)
+    Label.Font = Enum.Font.SourceSans
+    Label.TextSize = 15
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Row
+
+    local Box = Instance.new("Frame")
+    Box.Size = UDim2.new(0, 16, 0, 16)
+    Box.Position = UDim2.new(1, -20, 0.5, -8)
+    Box.BackgroundColor3 = _G.AspectConfig.uiColor
+    Box.BackgroundTransparency = _G.AspectConfig[configKey] and 0 or 1
+    Box.BorderColor3 = Color3.fromRGB(50, 55, 70)
+    Box.BorderSizePixel = 1
+    Box.Parent = Row
+    Instance.new("UICorner", Box).CornerRadius = UDim.new(0, 3)
+    
+    -- Синхронизируем чекбокс с глобальной темой, если он включен
+    RunService.RenderStepped:Connect(function()
+        if _G.AspectConfig[configKey] then
+            Box.BackgroundColor3 = _G.AspectConfig.uiColor
+            Box.BackgroundTransparency = 0
+        else
+            Box.BackgroundTransparency = 1
+        end
+    end)
+
+    Row.MouseButton1Click:Connect(function()
+        _G.AspectConfig[configKey] = not _G.AspectConfig[configKey]
+        if callback then callback(_G.AspectConfig[configKey]) end
+    end)
+    return Row
+end
+
+-- Компактный выбор цвета (Палитра пресетов)
+local function AddColorPicker(page, configColorKey, callback)
+    local Container = Instance.new("Frame")
+    Container.Size = UDim2.new(1, 0, 0, 24)
+    Container.BackgroundTransparency = 1
+    Container.Parent = page
+
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(0.4, 0, 1, 0)
+    Label.Position = UDim2.new(0, 6, 0, 0)
+    Label.BackgroundTransparency = 1
+    Label.Text = "└ Настройка цвета:"
+    Label.TextColor3 = Color3.fromRGB(110, 115, 130)
+    Label.Font = Enum.Font.SourceSansItalic
+    Label.TextSize = 13
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Container
+
+    -- Топовые HvH палитры цветов
+    local colorPresets = {
+        Color3.fromRGB(130, 40, 240), -- Скейт / Фиолетовый
+        Color3.fromRGB(0, 150, 255),  -- Неоново-синий
+        Color3.fromRGB(0, 255, 140),  -- Кислотно-зеленый
+        Color3.fromRGB(240, 50, 50),  -- Насыщенный красный
+        Color3.fromRGB(245, 0, 140)   -- Токсично-розовый
+    }
+
+    for idx, color in ipairs(colorPresets) do
+        local Dot = Instance.new("TextButton")
+        Dot.Size = UDim2.new(0, 14, 0, 14)
+        Dot.Position = UDim2.new(0.4, (idx-1)*22 + 10, 0.5, -7)
+        Dot.BackgroundColor3 = color
+        Dot.Text = ""
+        Dot.Parent = Container
+        Instance.new("UICorner", Dot).CornerRadius = UDim.new(1, 0)
+        
+        local Stroke = Instance.new("UIStroke", Dot)
+        Stroke.Thickness = 1
+        Stroke.Color = Color3.fromRGB(255, 255, 255)
+        Stroke.Enabled = (_G.AspectConfig[configColorKey] == color)
+
+        Dot.MouseButton1Click:Connect(function()
+            _G.AspectConfig[configColorKey] = color
+            for _, d in ipairs(Container:GetChildren()) do
+                if d:IsA("TextButton") and d:FindFirstChild("UIStroke") then
+                    d.UIStroke.Enabled = (d.BackgroundColor3 == color)
+                end
+            end
+            if callback then callback(color) end
+        end)
+    end
+end
+
+-- Ползунок (Слайдер)
+local function AddSlider(page, text, min, max, default, configKey)
+    local FrameSlider = Instance.new("Frame")
+    FrameSlider.Size = UDim2.new(1, 0, 0, 38)
+    FrameSlider.BackgroundTransparency = 1
+    FrameSlider.Parent = page
+
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(0.7, 0, 0, 16)
+    Label.Position = UDim2.new(0, 4, 0, 0)
+    Label.BackgroundTransparency = 1
+    Label.Text = text
+    Label.TextColor3 = Color3.fromRGB(140, 145, 160)
+    Label.Font = Enum.Font.SourceSans
+    Label.TextSize = 14
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = FrameSlider
+
+    local ValLabel = Instance.new("TextLabel")
+    ValLabel.Size = UDim2.new(0.3, 0, 0, 16)
+    ValLabel.Position = UDim2.new(0.7, -4, 0, 0)
+    ValLabel.BackgroundTransparency = 1
+    ValLabel.Text = tostring(default)
+    ValLabel.TextColor3 = _G.AspectConfig.uiColor
+    ValLabel.Font = Enum.Font.SourceSansBold
+    ValLabel.TextSize = 14
+    ValLabel.TextXAlignment = Enum.TextXAlignment.Right
+    ValLabel.Parent = FrameSlider
+    table.insert(ThemeElements.Texts, ValLabel)
+
+    local BaseLine = Instance.new("TextButton")
+    BaseLine.Size = UDim2.new(1, -8, 0, 4)
+    BaseLine.Position = UDim2.new(0, 4, 0, 22)
+    BaseLine.BackgroundColor3 = Color3.fromRGB(28, 30, 42)
+    BaseLine.Text = ""
+    BaseLine.BorderSizePixel = 0
+    BaseLine.Parent = FrameSlider
+
+    local Progress = Instance.new("Frame")
+    Progress.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+    Progress.BackgroundColor3 = _G.AspectConfig.uiColor
+    Progress.BorderSizePixel = 0
+    Progress.Parent = BaseLine
+    table.insert(ThemeElements.Backgrounds, Progress)
+
+    local function update(input)
+        local pct = math.clamp((input.Position.X - BaseLine.AbsolutePosition.X) / BaseLine.AbsoluteSize.X, 0, 1)
+        local val = math.floor(min + (pct * (max - min)))
+        Progress.Size = UDim2.new(pct, 0, 1, 0)
+        ValLabel.Text = tostring(val)
+        _G.AspectConfig[configKey] = val
+    end
+
+    local active = false
+    BaseLine.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then active = true; update(i) end
+    end)
+    UserInputService.InputChanged:Connect(function(i)
+        if active and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then update(i) end
+    end)
+    UserInputService.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then active = false end
+    end)
+    return FrameSlider
+end
+
+-- =============================================================================
+-- НАПОЛНЕНИЕ ЛОГИКИ ПО ВКЛАДКАМ
+-- =============================================================================
+
+-- --- 1. ВКЛАДКА VISUALS ---
+local vP = pages["Visuals"]
+
+-- ТУМАН (Fog)
+local function UpdateFog()
+    if _G.AspectConfig.fogEnabled then
+        Lighting.FogColor = _G.AspectConfig.fogColor
+        Lighting.FogStart, Lighting.FogEnd = 0, 150
+    else
+        Lighting.FogColor, Lighting.FogStart, Lighting.FogEnd = defFogColor, defFogStart, defFogEnd
+    end
+end
+AddToggle(vP, "Enable Violet Fog", "fogEnabled", UpdateFog)
+AddColorPicker(vP, "fogColor", UpdateFog)
+
+-- ЧАСТИЦЫ (Particles)
+AddToggle(vP, "Enable Target Particles", "particlesEnabled")
+AddColorPicker(vP, "particleColor")
+
+-- НЕБО (Custom Sky)
+local function UpdateSky()
+    if _G.AspectConfig.skyEnabled then
+        Lighting.Ambient = _G.AspectConfig.skyColor
+        Lighting.OutdoorAmbient = _G.AspectConfig.skyColor
+    else
+        Lighting.Ambient = defAmbient
+        Lighting.OutdoorAmbient = defOutdoor
+    end
+end
+AddToggle(vP, "Enable Custom Sky Mode", "skyEnabled", UpdateSky)
+AddColorPicker(vP, "skyColor", UpdateSky)
+
+
+-- --- 2. ВКЛАДКА MISC (МЕХАНИКА И ВАЙБ) ---
+local mP = pages["Misc"]
+
+-- Anti Aim (Визуальная крутилка)
+AddToggle(mP, "Visual Anti-Aim (Spinbot)", "antiAimEnabled")
+AddSlider(mP, "Anti-Aim Rotation Speed", 1, 30, 10, "antiAimSpeed")
+
+-- Bunny Hop (Автопрыжок)
+AddToggle(mP, "BunnyHop (Auto Jump)", "bhopEnabled")
+
+
+-- --- 3. ВКЛАДКА UI THEMES (КАСТОМИЗАЦИЯ МЕНЮ) ---
+local tP = pages["UI Themes"]
+
+local ThemeTitle = Instance.new("TextLabel")
+ThemeTitle.Size = UDim2.new(1, 0, 0, 25)
+ThemeTitle.BackgroundTransparency = 1
+ThemeTitle.Text = "ВЫБЕРИТЕ ГЛОБАЛЬНУЮ ТЕМУ ЧИТА:"
+ThemeTitle.TextColor3 = Color3.fromRGB(150, 155, 170)
+ThemeTitle.Font = Enum.Font.SourceSansBold
+ThemeTitle.TextSize = 14
+ThemeTitle.TextXAlignment = Enum.TextXAlignment.Left
+ThemeTitle.Parent = tP
+
+local themes = {
+    {name = "Skeet Violet (Фиолетовый)", color = Color3.fromRGB(130, 40, 240)},
+    {name = "Fatality Cyan (Бирюзовый)", color = Color3.fromRGB(0, 160, 220)},
+    {name = "Acid Green (Ядовито-зеленый)", color = Color3.fromRGB(0, 255, 130)},
+    {name = "Neverlose Blue (Синий)", color = Color3.fromRGB(0, 110, 255)},
+    {name = "OneTap Red (Красный)", color = Color3.fromRGB(235, 45, 45)}
+}
+
+for _, th in ipairs(themes) do
+    local TBtn = Instance.new("TextButton")
+    TBtn.Size = UDim2.new(1, -6, 0, 34)
+    TBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 36)
+    TBtn.Text = th.name
+    TBtn.Font = Enum.Font.SourceSansSemibold
+    TBtn.TextSize = 14
+    TBtn.TextColor3 = Color3.fromRGB(230, 230, 235)
+    TBtn.Parent = tP
+    Instance.new("UICorner", TBtn).CornerRadius = UDim.new(0, 4)
+    
+    local Indicator = Instance.new("Frame")
+    Indicator.Size = UDim2.new(0, 4, 1, 0)
+    Indicator.BackgroundColor3 = th.color
+    Indicator.BorderSizePixel = 0
+    Indicator.Parent = TBtn
+    Instance.new("UICorner", Indicator).CornerRadius = UDim.new(0, 4)
+
+    TBtn.MouseButton1Click:Connect(function()
+        UpdateUITheme(th.color)
+    end)
+end
+
+-- =============================================================================
+-- ИГРОВОЙ ДВИЖОК РЕНДЕРА
+-- =============================================================================
+
+-- Поток для Bunny Hop
+UserInputService.JumpRequest:Connect(function()
+    if _G.AspectConfig and _G.AspectConfig.bhopEnabled and LocalPlayer.Character then
+        local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum and hum.MoveDirection.Magnitude > 0 then
+            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    -- Если меню удалили, завершаем процессы и возвращаем настройки графики
+    if not _G.AspectInstance then 
+        Lighting.FogColor, Lighting.FogStart, Lighting.FogEnd = defFogColor, defFogStart, defFogEnd
+        Lighting.Ambient = defAmbient
+        Lighting.OutdoorAmbient = defOutdoor
+        return 
+    end
+
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+
+    -- Крутилка (Anti-Aim)
+    if _G.AspectConfig.antiAimEnabled and root then
+        root.AssemblyAngularVelocity = Vector3.new(0, _G.AspectConfig.antiAimSpeed * 4, 0)
+    end
+
+    -- Отрисовка кастомных эффектов на других игроков
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then
+            local pRoot = p.Character:FindFirstChild("HumanoidRootPart")
+            if pRoot then
+                local prt = pRoot:FindFirstChild("AspectHvHPrt")
+                if _G.AspectConfig.particlesEnabled then
+                    if not prt then
+                        prt = Instance.new("ParticleEmitter")
+                        prt.Name = "AspectHvHPrt"
+                        prt.Size = NumberSequence.new(0.4)
+                        prt.Speed = NumberRange.new(2, 4)
+                        prt.Lifetime = NumberRange.new(0.8)
+                        prt.Rate = 15
+                        prt.Parent = pRoot
+                    end
+                    -- Мгновенно обновляем цвет частиц из настроек конкретно этой функции
+                    prt.Color = ColorSequence.new(_G.AspectConfig.particleColor)
+                else
+                    if prt then prt:Destroy() end
+                end
+            end
+        end
+    end
+end)
+
+-- Полный откат при дестрое интерфейса
+ScreenGui.Destroying:Connect(function()
+    Lighting.F
